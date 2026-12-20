@@ -1,7 +1,8 @@
-// WHIPLINE renderer: deterministic Canvas2D 3D. A perspective chase camera,
+// WHIPLINE renderer: deterministic Canvas2D 3D. Hero-framing chase camera,
 // painter's-algorithm faceted meshes for terrain and aircraft, gradient sky
-// with sun/clouds/rain, glowing tether with dashed tangent arc, target rings
-// and sonic wake rings. Same seed + same state = same frame, pixel for pixel.
+// with parallax mesa/cloud layers, sun and rain, a thick tether-tension glow
+// with a dashed tangent release arc, target rings and sonic wake-ring impact
+// rings. Same seed + same state = same frame, pixel for pixel.
 import { terrainHeightAt, pylonAnchorAt } from './routes_biomes_18.js';
 import { valueNoise2 } from './weather_systems_6.js';
 
@@ -120,6 +121,73 @@ export function renderDramaticSky(ctx, cam, sky, weather, timeSec) {
   }
 }
 
+// Sky parallax layers: two distant mesa/fjord ridge silhouettes and long
+// cloud bands that slide against the heading. They fill the empty upper
+// frame in every biome, so the hero aircraft always flies against layered
+// depth instead of a flat gradient. Pure function of heading + seed.
+export function renderSkyParallaxLayers(ctx, cam, sky, seed, heading) {
+  const { width: W, height: H } = cam;
+  const slide = ((heading * 260) % W + W) % W;
+  // Long cloud bands, high and mid sky.
+  for (const band of [
+    { y: 0.19, h: 17, alpha: '1f', speed: 0.35, seedOff: 11 },
+    { y: 0.33, h: 23, alpha: '28', speed: 0.6, seedOff: 23 },
+    { y: 0.46, h: 19, alpha: '1a', speed: 0.9, seedOff: 37 },
+  ]) {
+    ctx.fillStyle = sky.cloud + band.alpha;
+    for (let i = -1; i < 5; i++) {
+      const n = valueNoise2(i * 2.7 + band.seedOff, seed % 97, 211);
+      const cx = i * (W / 3.3) + n * 220 - slide * band.speed % (W / 3.3);
+      const cy = H * band.y + (n - 0.5) * 58;
+      const w = 150 + n * 190;
+      for (const [ox, oy, r] of [[-0.32, 0.16, 0.3], [0, -0.12, 0.42], [0.34, 0.12, 0.3]]) {
+        ctx.beginPath();
+        ctx.ellipse(cx + ox * w, cy + oy * band.h, r * w, band.h * (0.55 + r * 0.5), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  // Distant ridge silhouettes just above the terrain horizon.
+  for (const ridge of [
+    { base: 0.605, amp: 88, mix: 0.42, speed: 0.5, seedOff: 5 },
+    { base: 0.675, amp: 58, mix: 0.22, speed: 0.85, seedOff: 17 },
+  ]) {
+    ctx.fillStyle = mixColor(sky.top, sky.fog, ridge.mix);
+    ctx.beginPath();
+    ctx.moveTo(-4, H * 0.78);
+    for (let x = -4; x <= W + 64; x += 64) {
+      const n = valueNoise2((x + slide * ridge.speed) / 230 + ridge.seedOff, seed % 89, 223);
+      const plateau = Math.floor(n * 4) / 4; // flat mesa tops, not sine hills
+      ctx.lineTo(x, H * ridge.base - plateau * ridge.amp);
+      ctx.lineTo(x + 40, H * ridge.base - plateau * ridge.amp);
+    }
+    ctx.lineTo(W + 4, H * 0.78);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+// Hero-framing speed lines: short radial streaks at the frame edges whose
+// length grows with airspeed, so a still frame still reads as fast flight.
+export function renderHeroSpeedLines(ctx, W, H, speedKtValue, heading) {
+  const strength = Math.max(0, Math.min(1, (speedKtValue - 120) / 180));
+  if (strength <= 0.02) return;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 26; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const n = valueNoise2(i * 3.1, Math.floor(heading * 10), 239);
+    const y = H * (0.16 + n * 0.62);
+    const len = (46 + n * 110) * strength;
+    const x0 = side < 0 ? 6 + n * 60 : W - 6 - n * 60;
+    ctx.strokeStyle = `rgba(230,248,255,${0.1 + strength * 0.3})`;
+    ctx.lineWidth = 2 + n * 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x0 - side * len, y + len * 0.16);
+    ctx.stroke();
+  }
+}
+
 // Billboard cloud puffs on a wrapping lattice, tinted by the sky.
 export function renderCloudLayer(ctx, cam, sky, seed, timeSec) {
   const cell = 1500;
@@ -138,7 +206,7 @@ export function renderCloudLayer(ctx, cam, sky, seed, timeSec) {
   puffs.sort((a, b) => b.s.depth - a.s.depth);
   for (const { s, n } of puffs) {
     const w = 340 * s.scale * (0.7 + n * 0.6), h = w * 0.3;
-    ctx.fillStyle = sky.cloud + '8c';
+    ctx.fillStyle = sky.cloud + '59';
     for (const [ox, oy, r] of [[-0.3, 0.08, 0.34], [0, -0.1, 0.44], [0.32, 0.06, 0.32], [0.05, 0.14, 0.4]]) {
       ctx.beginPath();
       ctx.ellipse(s.x + ox * w, s.y + oy * h, r * w, r * h * 1.5, 0, 0, Math.PI * 2);
@@ -209,9 +277,10 @@ export function renderPylonAnchor(ctx, cam, pylon, anchor, sky, isTarget, timeSe
   const copper = mixColor('#b06a34', sky.fog, fogT);
   const copperDark = mixColor('#7a4522', sky.fog, fogT);
   if (pylon.type === 'pylon') {
-    // Substantial copper tower: the old 13 m base read as a hairline
-    // stick at cover distance. Wide feet, thick crown, crossbars below.
-    const baseHalf = 17, topHalf = 7;
+    // Copper lattice tower: wide feet and a thick crown so it reads as a
+    // built anchor, but slim enough not to swallow the frame when the
+    // chase camera passes close.
+    const baseHalf = 13, topHalf = 5;
     const corners = [];
     for (const [ox, oz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       corners.push({
@@ -251,33 +320,83 @@ export function renderPylonAnchor(ctx, cam, pylon, anchor, sky, isTarget, timeSe
       .map(([ox, oz]) => projectPoint(cam, { x: anchor.x + ox, y: anchor.y - 7, z: anchor.z + oz }));
     poly(ctx, crown, copperDark, Math.max(0.8, top.scale));
   } else if (pylon.type === 'balloon') {
-    const r = 30 * Math.min(top.scale, 2.1);
+    // Striped balloon-buoy: gore stripes, equator band, rigging lines and
+    // a gondola, so the anchor reads as a balloon at thumbnail size.
+    const r = 34 * Math.min(top.scale, 2.3);
     const grad = ctx.createRadialGradient(top.x - r * 0.35, top.y - r * 0.4, r * 0.15, top.x, top.y, r);
-    grad.addColorStop(0, mixColor('#f2a65e', sky.fog, fogT));
-    grad.addColorStop(1, mixColor('#a8502e', sky.fog, fogT));
+    grad.addColorStop(0, mixColor('#ffb066', sky.fog, fogT));
+    grad.addColorStop(1, mixColor('#b34a26', sky.fog, fogT));
     ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.ellipse(top.x, top.y, r * 0.82, r, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(40,26,18,0.55)'; ctx.lineWidth = Math.max(1, top.scale);
-    for (const t of [-0.5, 0, 0.5]) {
-      ctx.beginPath(); ctx.ellipse(top.x, top.y, r * 0.82 * Math.cos(t), r, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(top.x, top.y, r * 0.84, r, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(top.x, top.y, r * 0.84, r, 0, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = mixColor('#7a2e3e', sky.fog, fogT);
+    for (const t of [-0.62, -0.21, 0.21, 0.62]) {
+      ctx.fillRect(top.x + t * r * 0.84 - r * 0.1, top.y - r, r * 0.2, r * 2);
     }
-    const gondola = projectPoint(cam, { x: anchor.x, y: anchor.y - 42, z: anchor.z });
-    if (gondola) poly(ctx, [
-      { x: gondola.x - 12 * top.scale, y: gondola.y }, { x: gondola.x + 12 * top.scale, y: gondola.y },
-      { x: gondola.x + 8 * top.scale, y: gondola.y + 13 * top.scale }, { x: gondola.x - 8 * top.scale, y: gondola.y + 13 * top.scale },
-    ], copperDark);
+    ctx.fillStyle = 'rgba(255,230,180,0.85)';
+    ctx.fillRect(top.x - r, top.y - r * 0.1, r * 2, r * 0.16);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(40,26,18,0.7)'; ctx.lineWidth = Math.max(1.4, top.scale * 1.2);
+    ctx.beginPath(); ctx.ellipse(top.x, top.y, r * 0.84, r, 0, 0, Math.PI * 2); ctx.stroke();
+    const gondola = projectPoint(cam, { x: anchor.x, y: anchor.y - 46, z: anchor.z });
+    if (gondola) {
+      ctx.strokeStyle = copperDark; ctx.lineWidth = Math.max(1.4, top.scale * 1.4);
+      ctx.beginPath();
+      ctx.moveTo(top.x - r * 0.5, top.y + r * 0.78); ctx.lineTo(gondola.x - 10 * top.scale, gondola.y);
+      ctx.moveTo(top.x + r * 0.5, top.y + r * 0.78); ctx.lineTo(gondola.x + 10 * top.scale, gondola.y);
+      ctx.moveTo(top.x, top.y + r * 0.96); ctx.lineTo(gondola.x, gondola.y);
+      ctx.stroke();
+      poly(ctx, [
+        { x: gondola.x - 14 * top.scale, y: gondola.y }, { x: gondola.x + 14 * top.scale, y: gondola.y },
+        { x: gondola.x + 9 * top.scale, y: gondola.y + 15 * top.scale }, { x: gondola.x - 9 * top.scale, y: gondola.y + 15 * top.scale },
+      ], copperDark, Math.max(0.8, top.scale));
+    }
   } else { // crane airship
-    const r = 46 * Math.min(top.scale, 2.0);
-    const grad = ctx.createLinearGradient(top.x, top.y - r * 0.5, top.x, top.y + r * 0.5);
-    grad.addColorStop(0, mixColor('#9e7a52', sky.fog, fogT));
-    grad.addColorStop(1, mixColor('#5e4232', sky.fog, fogT));
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.ellipse(top.x, top.y - r * 0.42, r, r * 0.42, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = copperDark; ctx.lineWidth = Math.max(1.4, top.scale * 2.4);
+    // Substantial crane airship: striped envelope with tail fins, a lit
+    // gondola and a crane arm whose hook is the latch point. The old flat
+    // brown ellipse read as a UFO behind the target ring.
+    const r = 58 * Math.min(top.scale, 2.2);
+    const ey = top.y - r * 0.52;
+    // Tail fins behind the envelope.
+    ctx.fillStyle = mixColor('#8a3b2e', sky.fog, fogT);
     ctx.beginPath();
-    ctx.moveTo(top.x - r * 0.55, top.y - r * 0.1); ctx.lineTo(top.x + r * 0.2, top.y + r * 0.52);
-    ctx.lineTo(top.x + r * 0.2, top.y + r * 0.95);
+    ctx.moveTo(top.x - r * 0.86, ey);
+    ctx.lineTo(top.x - r * 1.22, ey - r * 0.42); ctx.lineTo(top.x - r * 1.08, ey + r * 0.02);
+    ctx.lineTo(top.x - r * 1.2, ey + r * 0.4); ctx.closePath(); ctx.fill();
+    const grad = ctx.createLinearGradient(top.x, ey - r * 0.46, top.x, ey + r * 0.46);
+    grad.addColorStop(0, mixColor('#e8a860', sky.fog, fogT));
+    grad.addColorStop(0.55, mixColor('#b06a34', sky.fog, fogT));
+    grad.addColorStop(1, mixColor('#6e3f22', sky.fog, fogT));
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.ellipse(top.x, ey, r, r * 0.46, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(top.x, ey, r, r * 0.46, 0, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = mixColor('#7a2e3e', sky.fog, fogT);
+    for (const t of [-0.58, -0.18, 0.22, 0.6]) ctx.fillRect(top.x + t * r - r * 0.07, ey - r * 0.5, r * 0.14, r);
+    ctx.fillStyle = 'rgba(255,230,180,0.9)';
+    ctx.fillRect(top.x - r, ey - r * 0.07, r * 2, r * 0.13);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(40,26,18,0.7)'; ctx.lineWidth = Math.max(1.4, top.scale * 1.2);
+    ctx.beginPath(); ctx.ellipse(top.x, ey, r, r * 0.46, 0, 0, Math.PI * 2); ctx.stroke();
+    // Gondola with lit windows under the envelope.
+    const gy = ey + r * 0.52;
+    poly(ctx, [
+      { x: top.x - r * 0.34, y: gy }, { x: top.x + r * 0.34, y: gy },
+      { x: top.x + r * 0.26, y: gy + r * 0.24 }, { x: top.x - r * 0.26, y: gy + r * 0.24 },
+    ], copperDark, Math.max(0.8, top.scale));
+    ctx.fillStyle = '#ffd98a';
+    for (let i = -2; i <= 2; i++) ctx.fillRect(top.x + i * r * 0.12 - r * 0.035, gy + r * 0.07, r * 0.07, r * 0.09);
+    // Crane arm from gondola down to the latch hook at the anchor point.
+    ctx.strokeStyle = copperDark; ctx.lineWidth = Math.max(2, top.scale * 3);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(top.x - r * 0.2, gy + r * 0.1);
+    ctx.lineTo(top.x + r * 0.34, gy + r * 0.34);
+    ctx.lineTo(top.x, top.y);
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,217,138,0.9)'; ctx.lineWidth = Math.max(1.2, top.scale * 1.4);
+    ctx.beginPath(); ctx.moveTo(top.x + r * 0.34, gy + r * 0.34); ctx.lineTo(top.x, top.y); ctx.stroke();
   }
   // Anchor hub + target ring.
   ctx.beginPath(); ctx.arc(top.x, top.y, Math.max(2.4, 4.6 * top.scale), 0, Math.PI * 2);
@@ -389,7 +508,7 @@ export function renderFacetedAircraft3D(ctx, cam, state, spec, liveryOverride, s
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const nl = Math.hypot(nx, ny, nz) || 1;
     nx /= nl; ny /= nl; nz /= nl;
-    const lit = 0.78 + 0.5 * Math.max(0, nx * SUN_DIR.x + ny * SUN_DIR.y + nz * SUN_DIR.z);
+    const lit = 0.94 + 0.46 * Math.max(0, nx * SUN_DIR.x + ny * SUN_DIR.y + nz * SUN_DIR.z);
     const base = face.part === 'canopy' ? '#9fd8ef'
       : face.part === 'accent' ? livery.accent
         : face.part === 'wing' ? livery.wing
@@ -399,7 +518,19 @@ export function renderFacetedAircraft3D(ctx, cam, state, spec, liveryOverride, s
   }
   drawn.sort((a, b) => b.depth - a.depth);
   for (const f of drawn) {
-    poly(ctx, f.projected, f.color, Math.max(0.7, Math.min(2.6, 110 / f.depth)));
+    poly(ctx, f.projected, f.color, Math.max(0.9, Math.min(3.2, 140 / f.depth)));
+  }
+  // Wingtip navigation lights: red/green beads that pin the wingspan and
+  // bank angle in a still frame.
+  for (const side of [1, -1]) {
+    const tipLocal = [spec.mesh.fuselage * 0.02 - spec.mesh.wingSweep * spec.mesh.wingSpan * 0.5,
+      0.66, side * spec.mesh.wingSpan * 0.5];
+    const tip = rotatePoint(tipLocal.map((v) => v * scaleBoost), state.heading, state.pitch, state.roll);
+    const pp = projectPoint(cam, { x: state.pos.x + tip.x, y: state.pos.y + tip.y, z: state.pos.z + tip.z });
+    if (pp) {
+      ctx.fillStyle = side > 0 ? '#3ddc84' : '#ff5470';
+      ctx.beginPath(); ctx.arc(pp.x, pp.y, Math.max(2, Math.min(6, pp.scale * 0.32 * scaleBoost)), 0, Math.PI * 2); ctx.fill();
+    }
   }
   // Engine glow at the tail: a tight exhaust flame, never a sun. The old
   // uncapped radius reached ~150 px on the hero and erased the fuselage.
@@ -417,9 +548,11 @@ export function renderFacetedAircraft3D(ctx, cam, state, spec, liveryOverride, s
   }
 }
 
-// The signature frame: cyan tether bowing under wind load, dashed amber
-// tangent arc showing where a release right now would throw the aircraft.
-export function renderTetherAndTangentArc(ctx, cam, state, anchor, weather, charge, timeSec = 0) {
+// The signature frame: tether-tension glow — a thick cyan cable whose
+// brightness and travelling tension pulses grow with G-load, bowing under
+// wind — plus a bold dashed amber tangent arc with an arrowhead showing
+// where a release right now would throw the aircraft.
+export function renderTetherTensionGlow(ctx, cam, state, anchor, weather, charge, timeSec = 0) {
   const from = projectPoint(cam, state.pos);
   const to = projectPoint(cam, anchor);
   if (!from || !to) return;
@@ -432,12 +565,33 @@ export function renderTetherAndTangentArc(ctx, cam, state, anchor, weather, char
   const mid = projectPoint(cam, midWorld);
   if (!mid) return;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = charge > 0.05 ? 'rgba(190,140,255,0.35)' : 'rgba(83,233,255,0.3)';
-  ctx.lineWidth = 7;
-  ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.quadraticCurveTo(mid.x, mid.y, to.x, to.y); ctx.stroke();
+  const tension = Math.max(0, Math.min(1, ((state.gLoad || 1) - 1) / 3.8));
+  const cablePath = () => {
+    ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.quadraticCurveTo(mid.x, mid.y, to.x, to.y);
+  };
+  ctx.strokeStyle = charge > 0.05 ? 'rgba(190,140,255,0.4)' : 'rgba(83,233,255,0.38)';
+  ctx.lineWidth = 13 + tension * 7;
+  cablePath(); ctx.stroke();
   ctx.strokeStyle = charge > 0.05 ? '#d9b3ff' : '#53e9ff';
-  ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.quadraticCurveTo(mid.x, mid.y, to.x, to.y); ctx.stroke();
+  ctx.lineWidth = 5 + tension * 2.4;
+  cablePath(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.lineWidth = 1.8;
+  cablePath(); ctx.stroke();
+  // Tension pulses racing from anchor to aircraft, faster under load.
+  ctx.fillStyle = charge > 0.05 ? '#f0dcff' : '#c8f6ff';
+  for (let i = 0; i < 5; i++) {
+    const t = ((timeSec * (0.55 + tension * 0.9) + i / 5) % 1);
+    const px = (1 - t) * (1 - t) * to.x + 2 * (1 - t) * t * mid.x + t * t * from.x;
+    const py = (1 - t) * (1 - t) * to.y + 2 * (1 - t) * t * mid.y + t * t * from.y;
+    ctx.beginPath(); ctx.arc(px, py, 3.4 + tension * 2.6, 0, Math.PI * 2); ctx.fill();
+  }
+  // Latch claw glow where the cable bites the airframe.
+  const claw = ctx.createRadialGradient(from.x, from.y, 0, from.x, from.y, 26);
+  claw.addColorStop(0, 'rgba(200,246,255,0.85)');
+  claw.addColorStop(1, 'transparent');
+  ctx.fillStyle = claw;
+  ctx.beginPath(); ctx.arc(from.x, from.y, 26, 0, Math.PI * 2); ctx.fill();
   if (charge > 0.05) { // arc lightning crawling the cable
     ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -451,29 +605,47 @@ export function renderTetherAndTangentArc(ctx, cam, state, anchor, weather, char
     }
     ctx.stroke();
   }
-  // Dashed tangent release arc.
+  // Bold dashed tangent release arc sweeping away from the nose, with a
+  // dark underlay so the dashes survive bright terrain and an arrowhead
+  // at the throw point.
   const nose = { x: Math.cos(state.heading), z: Math.sin(state.heading) };
-  ctx.strokeStyle = 'rgba(255,201,77,0.95)';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([11, 9]);
-  ctx.beginPath();
-  let started = false;
-  for (let i = 0; i <= 16; i++) {
-    const t = i / 16, dist = t * 560;
+  const arcPts = [];
+  for (let i = 0; i <= 20; i++) {
+    const t = i / 20, dist = t * 640;
     const p = projectPoint(cam, {
       x: state.pos.x + nose.x * dist,
-      y: state.pos.y + Math.sin(state.pitch) * dist + t * t * 46,
+      y: state.pos.y + Math.sin(state.pitch) * dist + t * t * 58,
       z: state.pos.z + nose.z * dist,
     });
-    if (!p) continue;
-    if (!started) { ctx.moveTo(p.x, p.y); started = true; } else ctx.lineTo(p.x, p.y);
+    if (p) arcPts.push(p);
   }
-  ctx.stroke();
-  ctx.setLineDash([]);
+  if (arcPts.length > 2) {
+    for (const [style, width] of [['rgba(30,20,10,0.55)', 9], ['rgba(255,201,77,0.98)', 5.2]]) {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      ctx.setLineDash([17, 11]);
+      ctx.beginPath();
+      arcPts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const end = arcPts[arcPts.length - 1], prev = arcPts[arcPts.length - 3];
+    const ang = Math.atan2(end.y - prev.y, end.x - prev.x);
+    ctx.fillStyle = '#ffc94d';
+    ctx.beginPath();
+    ctx.moveTo(end.x + Math.cos(ang) * 22, end.y + Math.sin(ang) * 22);
+    ctx.lineTo(end.x + Math.cos(ang + 2.55) * 17, end.y + Math.sin(ang + 2.55) * 17);
+    ctx.lineTo(end.x + Math.cos(ang - 2.55) * 17, end.y + Math.sin(ang - 2.55) * 17);
+    ctx.closePath(); ctx.fill();
+  }
 }
+// Backwards-compatible alias for the tether renderer.
+export const renderTetherAndTangentArc = renderTetherTensionGlow;
 
-// Expanding sonic wake rings, drawn as true circles in their own plane.
-export function renderWakeRings(ctx, cam, wakeRings) {
+// Wake-ring impact: expanding sonic rings drawn as true circles in their
+// own plane, double-walled with radial spokes so the hit on a rival reads
+// as a shockwave, not a soap bubble.
+export function renderWakeRingImpact(ctx, cam, wakeRings) {
   for (const ring of wakeRings) {
     const dir = { x: ring.dirX, y: ring.dirY, z: ring.dirZ };
     let u = { x: -dir.z, y: 0, z: dir.x };
@@ -481,23 +653,36 @@ export function renderWakeRings(ctx, cam, wakeRings) {
     u = { x: u.x / ul, y: 0, z: u.z / ul };
     const v = { x: u.y * dir.z - u.z * dir.y, y: u.z * dir.x - u.x * dir.z, z: u.x * dir.y - u.y * dir.x };
     const alpha = Math.max(0, 1 - ring.radius / ring.maxRadius);
-    ctx.strokeStyle = `rgba(160,240,255,${0.25 + alpha * 0.65})`;
-    ctx.lineWidth = 3.2;
+    const ringPoint = (a, rScale) => projectPoint(cam, {
+      x: ring.x + (u.x * Math.cos(a) + v.x * Math.sin(a)) * ring.radius * rScale,
+      y: ring.y + (u.y * Math.cos(a) + v.y * Math.sin(a)) * ring.radius * rScale,
+      z: ring.z + (u.z * Math.cos(a) + v.z * Math.sin(a)) * ring.radius * rScale,
+    });
+    for (const [rScale, width, aMul] of [[1, 5.4, 0.95], [0.78, 3, 0.6], [1.22, 2.2, 0.4]]) {
+      ctx.strokeStyle = `rgba(160,240,255,${(0.2 + alpha * 0.75) * aMul})`;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i <= 40; i++) {
+        const p = ringPoint((i / 40) * Math.PI * 2, rScale);
+        if (!p) continue;
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; } else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+    // Radial impact spokes between the inner and outer walls.
+    ctx.strokeStyle = `rgba(200,248,255,${0.25 + alpha * 0.55})`;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    let started = false;
-    for (let i = 0; i <= 40; i++) {
-      const a = (i / 40) * Math.PI * 2;
-      const p = projectPoint(cam, {
-        x: ring.x + (u.x * Math.cos(a) + v.x * Math.sin(a)) * ring.radius,
-        y: ring.y + (u.y * Math.cos(a) + v.y * Math.sin(a)) * ring.radius,
-        z: ring.z + (u.z * Math.cos(a) + v.z * Math.sin(a)) * ring.radius,
-      });
-      if (!p) continue;
-      if (!started) { ctx.moveTo(p.x, p.y); started = true; } else ctx.lineTo(p.x, p.y);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + ring.age * 1.4;
+      const p1 = ringPoint(a, 0.82), p2 = ringPoint(a, 1.18);
+      if (p1 && p2) { ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); }
     }
     ctx.stroke();
   }
 }
+export const renderWakeRings = renderWakeRingImpact;
 
 // Contrail ribbon behind an aircraft.
 export function renderContrail(ctx, cam, trail, color) {
@@ -508,8 +693,8 @@ export function renderContrail(ctx, cam, trail, color) {
     const b = projectPoint(cam, trail[i]);
     if (!a || !b) continue;
     const t = i / trail.length;
-    ctx.strokeStyle = color.replace('A', String(0.05 + t * 0.4));
-    ctx.lineWidth = 1 + t * 5 * Math.min(1.6, b.scale);
+    ctx.strokeStyle = color.replace('A', String(0.06 + t * 0.5));
+    ctx.lineWidth = 1.4 + t * 7.5 * Math.min(1.9, b.scale);
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   }
 }

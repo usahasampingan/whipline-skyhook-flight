@@ -1,4 +1,4 @@
-# WHIPLINE — Skyhook Slingshot Flight
+# WHIPLINE — Hold Too Long and the Cable Snaps, Release on the Tangent and Your Wake Stalls Rivals
 
 [![make.fun · best-flight-game-20261219-1200](https://make.fun/badge/best-flight-game-20261219-1200.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261219-1200/usahasampingan/whipline-skyhook-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261219-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
@@ -7,13 +7,16 @@
 **6 aircraft × 4 upgrades · 18 routes in 6 biomes · 6 weather systems ·
 6 rival pilots · 12 missions · 4 modes**
 
-WHIPLINE is a flight game built around one mechanic: the skyhook whip.
-Fire your tether at a copper pylon, balloon-buoy or crane airship, bank
-around the cable while centripetal G builds (1.2–4.8G — hold too long and
-the cable snaps), then release exactly on the tangent. Stored G becomes a
-Mach Surge of +80–220 knots and a Sonic Wake Ring that stalls any rival it
-washes over. Updrafts lift the tether for free; a lightning squall charges
-the conductive cable with ARC-CHARGE for a bigger surge.
+WHIPLINE is a flight game built around one mechanic with a price: the
+skyhook whip. Fire your tether at a copper pylon, balloon-buoy or crane
+airship and bank around the cable while centripetal G builds (1.2–4.8G).
+Every extra degree of bank buys speed — and pushes the cable toward the
+over-G snap that tears it off your airframe and damages the hull. Release
+exactly on the tangent instead and the stored G becomes a Mach Surge of
++80–220 knots plus a Sonic Wake Ring that stalls any rival it washes
+over, so the same whip that risks your cable is how you steal a rival's
+line. Updrafts lift the tether for free; a lightning squall charges the
+conductive cable with ARC-CHARGE for a bigger surge.
 
 ## Fly it
 
@@ -57,7 +60,7 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts   # hand-in dossier
 - `game/src/weather_systems_6.js` — 6 weather systems, wind/thermal sampling
 - `game/src/rival_pilots_ai_6.js` — 6 rival policies on the same physics
 - `game/src/missions_modes_12x4.js` — 4 modes, 12 missions, daily seed
-- `game/src/sky_renderer_3d.js` — deterministic Canvas2D 3D renderer
+- `game/src/sky_renderer_3d.js` — deterministic Canvas2D 3D: hero framing, sky parallax layers, tether-tension glow, wake-ring impact
 - `game/src/hud_telemetry.js` — broadcast HUD: KT/FT/heading, G-tension arc, radar
 - `game/src/audio_engine_procedural.js`, `game/src/input_controls.js`, `game/src/main.js`
 

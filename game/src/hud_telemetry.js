@@ -126,24 +126,25 @@ export function renderBroadcastHUD(ctx, W, H, state, view, pylons, rivals, targe
   renderTitlePill(ctx, W);
   renderCompassTape(ctx, W, headingDeg(state));
 
-  // Left cluster: airspeed + altitude, huge.
-  panel(ctx, 22, H - 196, 252, 172);
-  label(ctx, 'AIRSPEED', 44, H - 160, 14, '#a8d8f0');
-  label(ctx, `${Math.round(speedKt(state))}`, 44, H - 104, 64, '#ffffff', 'left', 900);
-  label(ctx, 'KT', 176, H - 104, 24, '#53e9ff', 'left', 800);
-  label(ctx, 'ALTITUDE', 44, H - 72, 14, '#a8d8f0');
-  label(ctx, `${Math.max(0, Math.round(state.pos.y * 3.281)).toLocaleString('en-US')}`, 44, H - 34, 40, '#ffffff', 'left', 900);
-  label(ctx, 'FT', 206, H - 34, 20, '#53e9ff', 'left', 800);
-  if (state.stalled) label(ctx, '⚠ STALL', 44, H - 196 + 26, 19, '#ff5470', 'left', 900);
+  // Left cluster: airspeed + altitude, huge but in a slim panel so the
+  // aircraft and terrain own the lower frame.
+  panel(ctx, 22, H - 158, 238, 136);
+  label(ctx, 'AIRSPEED', 42, H - 128, 13.5, '#a8d8f0');
+  label(ctx, `${Math.round(speedKt(state))}`, 42, H - 80, 56, '#ffffff', 'left', 900);
+  label(ctx, 'KT', 162, H - 80, 22, '#53e9ff', 'left', 800);
+  label(ctx, 'ALTITUDE', 42, H - 58, 13.5, '#a8d8f0');
+  label(ctx, `${Math.max(0, Math.round(state.pos.y * 3.281)).toLocaleString('en-US')}`, 42, H - 30, 34, '#ffffff', 'left', 900);
+  label(ctx, 'FT', 188, H - 30, 19, '#53e9ff', 'left', 800);
+  if (state.stalled) label(ctx, '⚠ STALL', 150, H - 128, 18, '#ff5470', 'left', 900);
 
   // Centre-bottom: G arc.
-  renderGTensionArc(ctx, W / 2, H - 108, 74, state.gLoad, view.spec.maxG, !!state.latched);
+  renderGTensionArc(ctx, W / 2, H - 88, 62, state.gLoad, view.spec.maxG, !!state.latched);
 
   // Right cluster: fuel, hull, throttle, radar.
-  panel(ctx, W - 274, H - 196, 252, 172);
-  bar(ctx, W - 252, H - 148, 208, state.fuel, '#3ddc84', `FUEL ${Math.round(state.fuel * 100)}%`);
-  bar(ctx, W - 252, H - 104, 208, state.hull, '#53e9ff', `HULL ${Math.round(state.hull * 100)}%`);
-  bar(ctx, W - 252, H - 60, 208, state.throttle, '#ffc94d', `THROTTLE ${Math.round(state.throttle * 100)}%`);
+  panel(ctx, W - 260, H - 158, 238, 136);
+  bar(ctx, W - 240, H - 118, 198, state.fuel, '#3ddc84', `FUEL ${Math.round(state.fuel * 100)}%`);
+  bar(ctx, W - 240, H - 80, 198, state.hull, '#53e9ff', `HULL ${Math.round(state.hull * 100)}%`);
+  bar(ctx, W - 240, H - 42, 198, state.throttle, '#ffc94d', `THROTTLE ${Math.round(state.throttle * 100)}%`);
   renderMiniRadar(ctx, W - 104, 232, 78, state, pylons, rivals, targetIndex);
 
   // Objective + clock, left under the pill.
@@ -168,8 +169,11 @@ export function renderBroadcastHUD(ctx, W, H, state, view, pylons, rivals, targe
 // Big anchored callout with a leader line, e.g. "3.6G WHIP • +185 KT".
 export function renderDiegeticCallout(ctx, x, y, text, color = '#ffd94d', size = 40) {
   ctx.font = `900 ${size}px ${FONT}`;
-  const w = ctx.measureText(text).width + 44;
-  panel(ctx, x - w / 2, y - size - 14, w, size + 30, 16);
+  const w = ctx.measureText(text).width + 48;
+  panel(ctx, x - w / 2, y - size - 15, w, size + 32, 16);
+  // Accent keyline in the callout colour: the stakes read at thumbnail.
+  ctx.strokeStyle = color; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - size - 15, w, size + 32, 16); ctx.stroke();
   label(ctx, text, x, y + 8, size, color, 'center', 900);
 }
 export function renderLeaderLine(ctx, x1, y1, x2, y2, color = '#ffd94d') {
@@ -190,16 +194,20 @@ export function renderHelpOverlay(ctx, W, H) {
   lines.forEach((line, i) => label(ctx, line, W / 2, H - 282 + i * 25, 16.5, '#d9f2ff', 'center', 600));
 }
 
-export function renderCentreBanner(ctx, W, H, title, subtitle, color = '#ffd94d') {
+export function renderCentreBanner(ctx, W, H, title, subtitle, color = '#ffd94d', compact = false) {
   // Backed banner: bare text over pylons/rings/terrain lost its subtitle.
   // The dark plate guarantees the result line reads at thumbnail size.
-  ctx.font = `900 68px ${FONT}`;
+  // Compact form rides high and slim so a mission-clear banner crowns the
+  // action instead of swallowing the aircraft mid-surge.
+  const titleSize = compact ? 50 : 68;
+  const subSize = compact ? 22 : 25;
+  ctx.font = `900 ${titleSize}px ${FONT}`;
   const titleW = ctx.measureText(title).width;
-  ctx.font = `700 25px ${FONT}`;
+  ctx.font = `700 ${subSize}px ${FONT}`;
   const subW = subtitle ? ctx.measureText(subtitle).width : 0;
-  const w = Math.max(titleW, subW) + 72;
-  const top = H * 0.265;
-  panel(ctx, W / 2 - w / 2, top, w, subtitle ? 138 : 96, 20);
-  label(ctx, title, W / 2, top + 72, 68, color, 'center', 900);
-  if (subtitle) label(ctx, subtitle, W / 2, top + 116, 25, '#ffffff', 'center', 700);
+  const w = Math.max(titleW, subW) + 64;
+  const top = compact ? H * 0.185 : H * 0.265;
+  panel(ctx, W / 2 - w / 2, top, w, subtitle ? (compact ? 104 : 138) : 96, 20);
+  label(ctx, title, W / 2, top + (compact ? 54 : 72), titleSize, color, 'center', 900);
+  if (subtitle) label(ctx, subtitle, W / 2, top + (compact ? 88 : 116), subSize, '#ffffff', 'center', 700);
 }

@@ -11,7 +11,7 @@ export const AIRCRAFT_FLEET_6 = [
   { id: 'mule', name: 'MULE M-40', role: 'Twin-boom cargo hauler', wingLoading: 132, maxG: 3.9, latchConeDeg: 40, surgeGain: 1.02, cruiseKt: 176, tankMinutes: 9, hull: 130,
     mesh: { wingSpan: 15, wingSweep: 0.05, fuselage: 15, tail: 'twin-boom', canopy: 0.22 }, livery: { body: '#7d8c5c', accent: '#2e3324', wing: '#a8b47e' } },
   { id: 'volt', name: 'VOLT V-7', role: 'Electro-jet storm runner', wingLoading: 104, maxG: 4.2, latchConeDeg: 38, surgeGain: 1.26, cruiseKt: 228, tankMinutes: 5.5, hull: 75,
-    mesh: { wingSpan: 10.5, wingSweep: 0.62, fuselage: 14, tail: 'v-tail', canopy: 0.36 }, livery: { body: '#3b4a8f', accent: '#ffd94d', wing: '#5f74d6' } },
+    mesh: { wingSpan: 10.5, wingSweep: 0.62, fuselage: 14, tail: 'v-tail', canopy: 0.36 }, livery: { body: '#4a63c8', accent: '#ffd94d', wing: '#7d94ff' } },
   { id: 'osprey', name: 'OSPREY O-5', role: 'Carrier-deck courier', wingLoading: 96, maxG: 4.0, latchConeDeg: 44, surgeGain: 1.08, cruiseKt: 194, tankMinutes: 8, hull: 105,
     mesh: { wingSpan: 13.5, wingSweep: 0.3, fuselage: 13, tail: 'cruciform', canopy: 0.3 }, livery: { body: '#d8dde2', accent: '#b3402a', wing: '#8fa3b0' } },
   { id: 'dart', name: 'DART D-1', role: 'Needle interceptor', wingLoading: 148, maxG: 4.8, latchConeDeg: 28, surgeGain: 1.34, cruiseKt: 252, tankMinutes: 4.5, hull: 60,

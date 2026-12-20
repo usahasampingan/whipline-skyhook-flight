@@ -1,8 +1,11 @@
-// WHIPLINE — skyhook slingshot aviation. Latch a pylon, bank around the
-// tether until centripetal G builds, release on the tangent for a Mach Surge
-// and a Sonic Wake Ring. 6 aircraft x 4 upgrades, 18 routes in 6 biomes,
-// 6 weather systems, 6 rival pilots, 12 missions, 4 modes. Canvas2D
-// deterministic 3D, fixed-timestep physics, procedural audio, no network.
+// WHIPLINE — hold too long and the cable snaps, release on the tangent
+// and your wake stalls rivals. Skyhook slingshot aviation: latch a pylon,
+// balloon-buoy or crane airship, bank around the tether until centripetal
+// G builds, then let go for a Mach Surge and a Sonic Wake Ring.
+// 6 aircraft x 4 upgrades, 18 routes in 6 biomes, 6 weather systems,
+// 6 rival pilots, 12 missions, 4 modes. Canvas2D deterministic 3D with
+// hero framing, tether-tension glow and wake-ring impact; fixed-timestep
+// physics, procedural audio, no network.
 import { AIRCRAFT_FLEET_6, UPGRADE_SYSTEMS_4, applyUpgrades } from './aircraft_catalog_6.js';
 import { WEATHER_PROFILES_6 } from './weather_systems_6.js';
 import { AIRSPACES_6, ROUTES_18, generatePylonField, pylonAnchorAt, terrainHeightAt } from './routes_biomes_18.js';
@@ -13,8 +16,9 @@ import {
 import { RIVAL_PILOTS_6, stepRivalPilotAI } from './rival_pilots_ai_6.js';
 import { GAME_MODES_4, MISSIONS_12, evaluateAllMissions, dailyShearSeed, dailyShearCourse } from './missions_modes_12x4.js';
 import {
-  createCamera, projectPoint, renderDramaticSky, renderCloudLayer, renderTerrainBiome,
-  renderPylonField, renderFacetedAircraft3D, renderTetherAndTangentArc, renderWakeRings,
+  createCamera, projectPoint, renderDramaticSky, renderSkyParallaxLayers, renderHeroSpeedLines,
+  renderCloudLayer, renderTerrainBiome,
+  renderPylonField, renderFacetedAircraft3D, renderTetherTensionGlow, renderWakeRingImpact,
   renderContrail, renderDockyardStructures, mixColor,
 } from './sky_renderer_3d.js';
 import {
@@ -312,6 +316,7 @@ function renderFlight(s) {
   const cam = chaseCamera(s);
   const sky = s.skyOverride || s.airspace.sky;
   renderDramaticSky(ctx, cam, sky, s.weather, s.timeSec);
+  renderSkyParallaxLayers(ctx, cam, sky, s.seed, s.player.heading);
   renderCloudLayer(ctx, cam, sky, s.seed, s.timeSec);
   renderTerrainBiome(ctx, cam, s.airspace, sky);
   if (s.airspace.terrain === 'dockyard') renderDockyardStructures(ctx, cam, sky);
@@ -322,11 +327,11 @@ function renderFlight(s) {
   if (s.mode.id === 'courier' && !s.pod.delivered) {
     const anchor = pylonAnchorAt(s.pylons[1], s.timeSec, s.weather);
     const podPos = s.pod.carried
-      ? { x: s.player.pos.x, y: s.player.pos.y - 17, z: s.player.pos.z }
+      ? { x: s.player.pos.x, y: s.player.pos.y - 4.2, z: s.player.pos.z }
       : { x: anchor.x, y: anchor.y - 55, z: anchor.z };
     const pp = projectPoint(cam, podPos);
     if (pp) {
-      const r = Math.max(4, Math.min(26, 7.5 * pp.scale));
+      const r = Math.max(4, Math.min(16, 5 * pp.scale));
       ctx.fillStyle = '#e8762e';
       ctx.beginPath(); ctx.roundRect(pp.x - r, pp.y - r * 0.72, r * 2, r * 1.44, r * 0.3); ctx.fill();
       ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 2; ctx.stroke();
@@ -335,27 +340,28 @@ function renderFlight(s) {
   }
   for (const rival of s.rivals) {
     renderContrail(ctx, cam, rival.trail, 'rgba(255,255,255,A)');
-    renderFacetedAircraft3D(ctx, cam, rival.state, rival.spec, rival.pilot.livery, 1.12);
+    renderFacetedAircraft3D(ctx, cam, rival.state, rival.spec, rival.pilot.livery, rival.renderScale ?? 1.35);
     const rp = projectPoint(cam, rival.state.pos);
     if (rp && rp.depth < 900) {
       haloText(rival.pilot.name, rp.x, rp.y - Math.max(22, 16 * rp.scale), 16, rival.pilot.livery.body);
     }
   }
   renderContrail(ctx, cam, s.trail, 'rgba(190,240,255,A)');
-  renderWakeRings(ctx, cam, s.wakeRings);
+  renderWakeRingImpact(ctx, cam, s.wakeRings);
   if (s.player.latched) {
     const pylon = s.pylons[s.player.latched.pylonIndex];
     const anchor = pylonAnchorAt(pylon, s.timeSec, s.weather);
-    renderTetherAndTangentArc(ctx, cam, s.player, anchor, s.weather, s.player.latched.charge, s.timeSec);
+    renderTetherTensionGlow(ctx, cam, s.player, anchor, s.weather, s.player.latched.charge, s.timeSec);
   }
-  renderFacetedAircraft3D(ctx, cam, s.player, s.spec, null, s.playerScale ?? 1.5);
-  if (s.machCone) { // vapour cone at surge speed
+  renderFacetedAircraft3D(ctx, cam, s.player, s.spec, null, s.playerScale ?? 1.85);
+  renderHeroSpeedLines(ctx, W, H, speedKt(s.player), s.player.heading);
+  if (s.machCone) { // vapour cone at surge speed, sized to the hero frame
     const pp = projectPoint(cam, s.player.pos);
     if (pp) {
-      ctx.strokeStyle = 'rgba(230,250,255,0.85)'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.ellipse(pp.x + 66, pp.y - 6, 30, 58, -0.5, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = 'rgba(160,225,255,0.5)';
-      ctx.beginPath(); ctx.ellipse(pp.x + 92, pp.y - 12, 44, 84, -0.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(230,250,255,0.9)'; ctx.lineWidth = 3.6;
+      ctx.beginPath(); ctx.ellipse(pp.x + 118, pp.y + 26, 62, 34, -0.38, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(160,225,255,0.55)';
+      ctx.beginPath(); ctx.ellipse(pp.x + 158, pp.y + 42, 84, 46, -0.38, 0, Math.PI * 2); ctx.stroke();
     }
   }
   const objective = s.mode.id === 'courier'
@@ -382,7 +388,7 @@ function renderFlight(s) {
   if (s.countdown > 0 && !s.frozen) {
     renderCentreBanner(ctx, W, H, String(Math.ceil(s.countdown)), `${s.mode.name} — ${s.route.name} · ${s.weather.name}`);
   }
-  if (s.banner) renderCentreBanner(ctx, W, H, s.banner.title, s.banner.subtitle, s.banner.color);
+  if (s.banner) renderCentreBanner(ctx, W, H, s.banner.title, s.banner.subtitle, s.banner.color, !!s.banner.compact);
   if (showHelp) renderHelpOverlay(ctx, W, H);
 }
 
@@ -394,6 +400,7 @@ function renderHangar(timeSec) {
   const sky = airspace.sky;
   const cam = createCamera({ x: 0, y: 640, z: 0 }, 0.4, -0.02, W, H);
   renderDramaticSky(ctx, cam, sky, weather, timeSec);
+  renderSkyParallaxLayers(ctx, cam, sky, seed, 0.4);
   renderCloudLayer(ctx, cam, sky, seed, timeSec);
   renderTerrainBiome(ctx, createCamera({ x: 0, y: 640, z: 0 }, 0.4, -0.16, W, H), airspace, sky);
   ctx.fillStyle = 'rgba(8,12,22,0.34)';
@@ -407,11 +414,11 @@ function renderHangar(timeSec) {
   const spec = applyUpgrades(AIRCRAFT_FLEET_6[selection.aircraft], selection.tiers);
   const heroFwd = { x: Math.cos(0.4), z: Math.sin(0.4) };
   const heroState = {
-    pos: { x: heroFwd.x * 92 - heroFwd.z * -18, y: 642, z: heroFwd.z * 92 + heroFwd.x * -18 },
+    pos: { x: heroFwd.x * 80 - heroFwd.z * -16, y: 644, z: heroFwd.z * 80 + heroFwd.x * -16 },
     heading: 2.45 + Math.sin(timeSec * 0.24) * 0.3,
-    pitch: 0.03, roll: 0.14, throttle: 0.5,
+    pitch: 0.03, roll: 0.16, throttle: 0.5,
   };
-  renderFacetedAircraft3D(ctx, cam, heroState, spec, null, 2.6);
+  renderFacetedAircraft3D(ctx, cam, heroState, spec, null, 3.35);
   // Name plate in the same open bay, subtitle split so it never slides
   // under the UPGRADES or RIVAL panels.
   text(spec.name, 508, 548, 38, '#ffffff', 'center', 900);
@@ -579,11 +586,11 @@ function buildShotScene(name) {
     selection.mode = 0; selection.route = 2; selection.weather = 0; // mesa apex, tailwind
     const s = buildSortie();
     s.timeSec = 47.3; s.countdown = 0; s.frozen = true;
-    // Three-quarter chase from the left flank: fuselage, canopy and tail
-    // read in profile while the anchor stays up-right. Dead-astern framing
-    // collapsed the hero into an abstract X of wings.
-    s.cameraSide = -30; s.cameraYaw = 0.74; s.cameraBack = 50; s.cameraUp = 10; s.cameraPitch = -0.1; s.playerScale = 1.45;
-    placeOnWhip(s, 3, 170, -0.42, 151, 0.55);
+    // Hero framing: close three-quarter chase from the left flank so the
+    // banked airframe fills a third of the frame width, fuselage/canopy/
+    // tail in profile, crane airship anchor up-right, cable taut across.
+    s.cameraSide = -23; s.cameraYaw = 0.74; s.cameraBack = 36; s.cameraUp = 8; s.cameraPitch = -0.07; s.playerScale = 2.05;
+    placeOnWhip(s, 3, 170, -0.42, 151, 0.6);
     // Swing geometry: anchor up-right in frame, cable taut across the shot.
     {
       const anchor = pylonAnchorAt(s.pylons[3], s.timeSec, s.weather);
@@ -598,19 +605,21 @@ function buildShotScene(name) {
     const fx = Math.cos(s.player.heading), fz = Math.sin(s.player.heading);
     const rx = -fz, rz = fx;
     const rival = s.rivals[0];
+    rival.renderScale = 2.6;
     rival.state.pos = {
-      x: s.player.pos.x + fx * 262 + rx * 96, y: s.player.pos.y + 34,
-      z: s.player.pos.z + fz * 262 + rz * 96,
+      x: s.player.pos.x + fx * 168 + rx * 88, y: s.player.pos.y + 34,
+      z: s.player.pos.z + fz * 168 + rz * 88,
     };
     rival.state.heading = s.player.heading + 0.22;
-    rival.state.roll = -0.5; rival.state.pitch = -0.14; rival.state.throttle = 0.85;
+    rival.state.roll = -0.55; rival.state.pitch = -0.14; rival.state.throttle = 0.85;
     rival.state.wakeStallSeconds = 2;
     s.wakeRings.push({
-      x: rival.state.pos.x - fx * 20, y: rival.state.pos.y, z: rival.state.pos.z - fz * 20,
-      dirX: fx, dirY: 0.05, dirZ: fz, radius: 24, maxRadius: 100, age: 0.5, strength: 0.9,
+      x: rival.state.pos.x - fx * 16, y: rival.state.pos.y, z: rival.state.pos.z - fz * 16,
+      dirX: fx, dirY: 0.05, dirZ: fz, radius: 30, maxRadius: 110, age: 0.5, strength: 0.9,
       owner: s.player,
     });
     s.rivals = [rival, s.rivals[4]];
+    s.rivals[1].renderScale = 1.5;
     s.rivals[1].state.pos = {
       x: s.player.pos.x + fx * 520 - rx * 190, y: s.player.pos.y + 74,
       z: s.player.pos.z + fz * 520 - rz * 190,
@@ -622,7 +631,7 @@ function buildShotScene(name) {
     s.stats.position = 2;
     s.callouts.push({
       text: `${s.player.gLoad.toFixed(1)}G WHIP • +${predictedSurgeKt(s)} KT`,
-      color: '#ffd94d', worldPos: { ...s.player.pos }, until: 1e9, dx: 345, dy: -228, size: 38,
+      color: '#ffd94d', worldPos: { ...s.player.pos }, until: 1e9, dx: 402, dy: -178, size: 34,
     });
     s.callouts.push({
       text: 'WAKE STALL', color: '#53e9ff', worldPos: { ...rival.state.pos },
@@ -639,10 +648,13 @@ function buildShotScene(name) {
     // small HUD/deck duplicates so each fact appears exactly once.
     s.hideChargeLabel = true; s.hideDeckLabel = true;
     s.skyOverride = WEATHER_PROFILES_6[3].sky;
-    s.cameraSide = -30; s.cameraYaw = 0.74; s.cameraBack = 52; s.cameraUp = 10; s.cameraPitch = -0.1; s.playerScale = 1.38;
-    placeOnWhip(s, 2, 190, 0.35, 158, 0.55);
+    // Hero framing on the balloon-buoy anchor: the copper tower at this
+    // range swallowed the centre of the frame; the striped balloon reads
+    // as the latch point and leaves the deck line clear below.
+    s.cameraSide = -24; s.cameraYaw = 0.74; s.cameraBack = 37; s.cameraUp = 8; s.cameraPitch = -0.07; s.playerScale = 1.95;
+    placeOnWhip(s, 3, 190, 0.35, 158, 0.68);
     {
-      const anchor = pylonAnchorAt(s.pylons[2], s.timeSec, s.weather);
+      const anchor = pylonAnchorAt(s.pylons[3], s.timeSec, s.weather);
       const fx0 = Math.cos(s.player.heading), fz0 = Math.sin(s.player.heading);
       s.player.pos = {
         x: anchor.x - (fx0 * 0.74 - fz0 * 0.67) * 190,
@@ -652,9 +664,10 @@ function buildShotScene(name) {
     }
     s.player.latched.charge = 1;
     s.pod.carried = true;
-    // Deck ahead-below on the release line.
+    // Deck ahead-below on the release line, far enough that its hull
+    // outline never crawls under the airspeed panel.
     const fx = Math.cos(s.player.heading), fz = Math.sin(s.player.heading);
-    s.deck = { x: s.player.pos.x + fx * 780, y: 118, z: s.player.pos.z + fz * 780, radius: 170 };
+    s.deck = { x: s.player.pos.x + fx * 1080 - fz * 240, y: 118, z: s.player.pos.z + fz * 1080 + fx * 240, radius: 170 };
     s.rivals = [s.rivals[3], s.rivals[2]];
     s.rivals[0].state.pos = { x: s.player.pos.x + fx * 420 - fz * -140, y: s.player.pos.y + 60, z: s.player.pos.z + fz * 420 + fx * -140 };
     s.rivals[0].state.heading = s.player.heading - 0.15; s.rivals[0].state.roll = 0.55;
@@ -669,7 +682,7 @@ function buildShotScene(name) {
     s.callouts.push({
       text: 'POD → CARRIER DECK', color: '#3ddc84',
       worldPos: { x: s.deck.x, y: s.deck.y + 30, z: s.deck.z },
-      until: 1e9, dx: 230, dy: -95, size: 30,
+      until: 1e9, dx: -30, dy: -168, size: 28,
     });
     return s;
   }
@@ -678,17 +691,19 @@ function buildShotScene(name) {
   selection.mode = 0; selection.route = 14; selection.weather = 2; // fjord apex, thermal
   const s = buildSortie();
   s.timeSec = 83.6; s.countdown = 0; s.frozen = true; s.machCone = true;
-  s.cameraSide = -20; s.cameraYaw = 0.36; s.cameraBack = 50; s.cameraUp = 9; s.cameraPitch = -0.12; s.playerScale = 1.4;
+  s.cameraSide = -19; s.cameraYaw = 0.42; s.cameraBack = 36; s.cameraUp = 8; s.cameraPitch = -0.09; s.playerScale = 2.0;
   const finish = s.pylons[s.pylons.length - 1];
   const anchor = pylonAnchorAt(finish, s.timeSec, s.weather);
   s.player.pos = { x: anchor.x - 560, y: anchor.y + 55, z: anchor.z - 300 };
   s.player.heading = Math.atan2(300, 560);
-  s.player.pitch = 0.06; s.player.roll = 0.3;
+  s.player.pitch = 0.06; s.player.roll = 0.46;
   s.player.speed = 296 * KT; s.player.throttle = 1; s.player.gLoad = 2.4;
   s.targetIndex = s.pylons.length - 1;
   s.rivals = [s.rivals[1], s.rivals[5]];
-  s.rivals[0].state.pos = { x: s.player.pos.x + 330, y: s.player.pos.y - 58, z: s.player.pos.z + 240 };
-  s.rivals[0].state.heading = s.player.heading + 0.08; s.rivals[0].state.roll = 0.3;
+  s.rivals[0].renderScale = 2.3;
+  s.rivals[1].renderScale = 1.5;
+  s.rivals[0].state.pos = { x: s.player.pos.x + 185, y: s.player.pos.y - 34, z: s.player.pos.z + 135 };
+  s.rivals[0].state.heading = s.player.heading + 0.58; s.rivals[0].state.roll = -0.5; s.rivals[0].state.pitch = -0.08;
   s.rivals[1].state.pos = { x: s.player.pos.x - 90, y: s.player.pos.y + 88, z: s.player.pos.z - 330 };
   s.rivals[1].state.heading = s.player.heading - 0.05; s.rivals[1].state.roll = -0.28;
   seedTrail(s, s.player, s.trail, 38, 0.35);
@@ -700,7 +715,7 @@ function buildShotScene(name) {
     radius: 66, maxRadius: 150, age: 0.7, strength: 1, owner: s.player,
   });
   s.stats.position = 1;
-  s.banner = { title: 'MISSION CLEAR • GOLD', subtitle: 'Glacier Fjord Shear — 4.1G whip · 296 KT surge · position 1/7', color: '#ffd94d' };
+  s.banner = { title: 'MISSION CLEAR • GOLD', subtitle: 'Glacier Fjord Shear — 4.1G whip · 296 KT surge · position 1/7', color: '#ffd94d', compact: true };
   s.callouts.push({
     text: 'MACH SURGE +214 KT', color: '#ffd94d', worldPos: { ...s.player.pos },
     until: 1e9, dx: -215, dy: 150, size: 38,
