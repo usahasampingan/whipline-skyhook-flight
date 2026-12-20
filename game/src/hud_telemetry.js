@@ -10,7 +10,7 @@ export const DEPTH_STRIP = '6 AIRCRAFT · 18 ROUTES · 6 WEATHER · 6 RIVALS · 
 function panel(ctx, x, y, w, h, r = 14) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
-  ctx.fillStyle = 'rgba(10,16,28,0.62)';
+  ctx.fillStyle = 'rgba(10,16,28,0.8)';
   ctx.fill();
   ctx.strokeStyle = 'rgba(140,220,255,0.35)';
   ctx.lineWidth = 1.2;
@@ -52,7 +52,12 @@ export function renderCompassTape(ctx, W, heading) {
   ctx.beginPath();
   ctx.moveTo(W / 2 - 7, y); ctx.lineTo(W / 2 + 7, y); ctx.lineTo(W / 2, y + 10);
   ctx.closePath(); ctx.fill();
-  label(ctx, `${String(Math.round(heading)).padStart(3, '0')}°`, W / 2 + w / 2 - 12, y + 23, 15, '#d9f2ff', 'right', 800);
+  // Degree readout centred under the lubber mark on its own dark chip:
+  // at the tape's right edge it collided with the SE/S cardinal labels.
+  ctx.fillStyle = 'rgba(10,16,28,0.92)';
+  ctx.beginPath(); ctx.roundRect(W / 2 - 34, y + 12, 68, 22, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(140,220,255,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+  label(ctx, `${String(Math.round(heading)).padStart(3, '0')}°`, W / 2, y + 28, 15, '#ffffff', 'center', 800);
 }
 
 // G-tension arc: green whip zone, amber caution, red snap zone at maxG.
@@ -152,7 +157,7 @@ export function renderBroadcastHUD(ctx, W, H, state, view, pylons, rivals, targe
   if (view.position) {
     label(ctx, `POSITION ${view.position}/${view.fieldSize}`, W - 40, 134, 16, '#a8d8f0', 'right', 700);
   }
-  if (state.latched && state.latched.charge > 0.03) {
+  if (state.latched && state.latched.charge > 0.03 && !view.hideChargeLabel) {
     label(ctx, `ARC-CHARGE +${Math.round(state.latched.charge * 45)}%`, W / 2, H - 214, 24, '#d9b3ff', 'center', 900);
   }
   if (view.message) {
@@ -186,6 +191,15 @@ export function renderHelpOverlay(ctx, W, H) {
 }
 
 export function renderCentreBanner(ctx, W, H, title, subtitle, color = '#ffd94d') {
-  label(ctx, title, W / 2, H * 0.4, 72, color, 'center', 900);
-  if (subtitle) label(ctx, subtitle, W / 2, H * 0.4 + 52, 26, '#ffffff', 'center', 700);
+  // Backed banner: bare text over pylons/rings/terrain lost its subtitle.
+  // The dark plate guarantees the result line reads at thumbnail size.
+  ctx.font = `900 68px ${FONT}`;
+  const titleW = ctx.measureText(title).width;
+  ctx.font = `700 25px ${FONT}`;
+  const subW = subtitle ? ctx.measureText(subtitle).width : 0;
+  const w = Math.max(titleW, subW) + 72;
+  const top = H * 0.265;
+  panel(ctx, W / 2 - w / 2, top, w, subtitle ? 138 : 96, 20);
+  label(ctx, title, W / 2, top + 72, 68, color, 'center', 900);
+  if (subtitle) label(ctx, subtitle, W / 2, top + 116, 25, '#ffffff', 'center', 700);
 }

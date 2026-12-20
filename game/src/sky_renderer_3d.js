@@ -45,7 +45,7 @@ export function projectPoint(cam, p) {
   };
 }
 
-function poly(ctx, points, fill) {
+function poly(ctx, points, fill, outlineWidth = 0) {
   if (points.some((p) => !p)) return;
   ctx.beginPath();
   ctx.moveTo(points[0].x, points[0].y);
@@ -53,6 +53,14 @@ function poly(ctx, points, fill) {
   ctx.closePath();
   ctx.fillStyle = fill;
   ctx.fill();
+  if (outlineWidth > 0) {
+    // Dark facet edge: keeps the airframe silhouette readable at thumbnail
+    // size against bright sky, sun halo and terrain alike.
+    ctx.strokeStyle = 'rgba(24,18,28,0.6)';
+    ctx.lineWidth = outlineWidth;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
 }
 
 const SUN_DIR = { x: 0.62, y: 0.34, z: -0.55 };
@@ -68,11 +76,14 @@ export function renderDramaticSky(ctx, cam, sky, weather, timeSec) {
     x: cam.pos.x + SUN_DIR.x * 9000, y: cam.pos.y + SUN_DIR.y * 9000, z: cam.pos.z + SUN_DIR.z * 9000,
   });
   if (sunPos) {
-    const halo = ctx.createRadialGradient(sunPos.x, sunPos.y, 4, sunPos.x, sunPos.y, H * 0.42);
-    halo.addColorStop(0, sky.sun); halo.addColorStop(0.16, sky.horizon + 'cc'); halo.addColorStop(1, 'transparent');
+    // Restrained halo: the old 0.42H wash swallowed the hero airframe
+    // whenever the chase view crossed the sun. Sky stays dramatic, the
+    // aircraft silhouette stays in charge of the frame.
+    const halo = ctx.createRadialGradient(sunPos.x, sunPos.y, 4, sunPos.x, sunPos.y, H * 0.3);
+    halo.addColorStop(0, sky.sun); halo.addColorStop(0.14, sky.horizon + '7a'); halo.addColorStop(1, 'transparent');
     ctx.fillStyle = halo;
     ctx.fillRect(0, 0, W, H);
-    ctx.beginPath(); ctx.arc(sunPos.x, sunPos.y, H * 0.045, 0, Math.PI * 2);
+    ctx.beginPath(); ctx.arc(sunPos.x, sunPos.y, H * 0.032, 0, Math.PI * 2);
     ctx.fillStyle = sky.sun; ctx.fill();
   }
   const dark = hexRgb(sky.top).reduce((a, b) => a + b, 0) < 260;
@@ -127,7 +138,7 @@ export function renderCloudLayer(ctx, cam, sky, seed, timeSec) {
   puffs.sort((a, b) => b.s.depth - a.s.depth);
   for (const { s, n } of puffs) {
     const w = 340 * s.scale * (0.7 + n * 0.6), h = w * 0.3;
-    ctx.fillStyle = sky.cloud + 'b8';
+    ctx.fillStyle = sky.cloud + '8c';
     for (const [ox, oy, r] of [[-0.3, 0.08, 0.34], [0, -0.1, 0.44], [0.32, 0.06, 0.32], [0.05, 0.14, 0.4]]) {
       ctx.beginPath();
       ctx.ellipse(s.x + ox * w, s.y + oy * h, r * w, r * h * 1.5, 0, 0, Math.PI * 2);
@@ -198,7 +209,9 @@ export function renderPylonAnchor(ctx, cam, pylon, anchor, sky, isTarget, timeSe
   const copper = mixColor('#b06a34', sky.fog, fogT);
   const copperDark = mixColor('#7a4522', sky.fog, fogT);
   if (pylon.type === 'pylon') {
-    const baseHalf = 13, topHalf = 4.5;
+    // Substantial copper tower: the old 13 m base read as a hairline
+    // stick at cover distance. Wide feet, thick crown, crossbars below.
+    const baseHalf = 17, topHalf = 7;
     const corners = [];
     for (const [ox, oz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       corners.push({
@@ -208,16 +221,35 @@ export function renderPylonAnchor(ctx, cam, pylon, anchor, sky, isTarget, timeSe
     }
     for (let i = 0; i < 4; i++) {
       const a = corners[i], b = corners[(i + 1) % 4];
-      poly(ctx, [a.base, b.base, b.top, a.top], i % 2 ? copper : copperDark);
+      poly(ctx, [a.base, b.base, b.top, a.top], i % 2 ? copper : copperDark,
+        Math.max(0.8, top.scale * 0.9));
     }
-    // Cross braces + beacon.
-    ctx.strokeStyle = copperDark; ctx.lineWidth = Math.max(1, top.scale * 1.6);
+    // Cross braces, two horizontal girts and a crown platform the cable
+    // visibly anchors to.
+    ctx.strokeStyle = copperDark; ctx.lineWidth = Math.max(1.4, top.scale * 2.2);
     ctx.beginPath();
     for (let i = 0; i < 4; i++) {
       const a = corners[i], b = corners[(i + 1) % 4];
       if (a.base && b.top) { ctx.moveTo(a.base.x, a.base.y); ctx.lineTo(b.top.x, b.top.y); }
     }
     ctx.stroke();
+    for (const t of [0.38, 0.68]) {
+      const ringPts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([ox, oz]) => {
+        const half = baseHalf + (topHalf - baseHalf) * t;
+        return projectPoint(cam, {
+          x: ground.x + ox * half, y: ground.y + (anchor.y - 6 - ground.y) * t, z: ground.z + oz * half,
+        });
+      });
+      if (ringPts.every(Boolean)) {
+        ctx.strokeStyle = copperDark; ctx.lineWidth = Math.max(1.6, top.scale * 2.6);
+        ctx.beginPath();
+        ringPts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+        ctx.closePath(); ctx.stroke();
+      }
+    }
+    const crown = [[-15, -15], [15, -15], [15, 15], [-15, 15]]
+      .map(([ox, oz]) => projectPoint(cam, { x: anchor.x + ox, y: anchor.y - 7, z: anchor.z + oz }));
+    poly(ctx, crown, copperDark, Math.max(0.8, top.scale));
   } else if (pylon.type === 'balloon') {
     const r = 30 * Math.min(top.scale, 2.1);
     const grad = ctx.createRadialGradient(top.x - r * 0.35, top.y - r * 0.4, r * 0.15, top.x, top.y, r);
@@ -251,13 +283,15 @@ export function renderPylonAnchor(ctx, cam, pylon, anchor, sky, isTarget, timeSe
   ctx.beginPath(); ctx.arc(top.x, top.y, Math.max(2.4, 4.6 * top.scale), 0, Math.PI * 2);
   ctx.fillStyle = '#ffd98a'; ctx.fill();
   if (isTarget || isFinish) {
-    const pulse = 1 + Math.sin(timeSec * 4) * 0.07;
-    const ringR = Math.min(isFinish ? 140 : 102, (isFinish ? 58 : 42) * top.scale) * pulse;
+    // Calm ring: the old 102 px cap dwarfed the hero aircraft and ate
+    // the callouts. The anchor hub + cable carry the read now.
+    const pulse = 1 + Math.sin(timeSec * 4) * 0.05;
+    const ringR = Math.min(isFinish ? 82 : 62, (isFinish ? 34 : 25) * top.scale) * pulse;
     ctx.strokeStyle = isFinish ? '#ffd94d' : '#53e9ff';
-    ctx.lineWidth = Math.max(2, 3.4 * top.scale);
+    ctx.lineWidth = Math.max(2, 2.8 * top.scale);
     ctx.beginPath(); ctx.arc(top.x, top.y, ringR, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = Math.max(1, 1.4 * top.scale);
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = Math.max(1, 1.2 * top.scale);
     ctx.beginPath(); ctx.arc(top.x, top.y, ringR * 0.84, 0, Math.PI * 2); ctx.stroke();
     for (let i = 0; i < 4; i++) {
       const a = timeSec * 1.6 + i * Math.PI / 2;
@@ -284,10 +318,12 @@ export function renderPylonField(ctx, cam, pylons, sky, targetIndex, timeSec, we
 // tapered fuselage prism, swept wings, tail variant, glass canopy, jet glow.
 export function buildAircraftMesh(spec) {
   const m = spec.mesh, L = m.fuselage, S = m.wingSpan / 2, sweep = m.wingSweep * S;
-  const nose = [L * 0.55, 0, 0], tailTop = [-L * 0.45, 0.55, 0];
-  const ring = (x, r, yOff = 0) => [[x, yOff + r, 0], [x, yOff + r * 0.3, r], [x, yOff - r * 0.75, r * 0.55],
-    [x, yOff - r * 0.75, -r * 0.55], [x, yOff + r * 0.3, -r]];
-  const mid = ring(L * 0.08, 1.15), rear = ring(-L * 0.34, 0.72, 0.18);
+  // Long nose, deep fuselage: from the chase view the body must read as a
+  // tapered tube with a canopy, not a crossing point between two wings.
+  const nose = [L * 0.62, -0.08, 0], tailTop = [-L * 0.46, 0.62, 0];
+  const ring = (x, r, yOff = 0) => [[x, yOff + r, 0], [x, yOff + r * 0.32, r], [x, yOff - r * 0.8, r * 0.58],
+    [x, yOff - r * 0.8, -r * 0.58], [x, yOff + r * 0.32, -r]];
+  const mid = ring(L * 0.1, 1.5), rear = ring(-L * 0.34, 0.98, 0.2);
   const faces = [];
   const quad = (a, b, c, d, part) => faces.push({ pts: [a, b, c, d], part });
   const tri = (a, b, c, part) => faces.push({ pts: [a, b, c], part });
@@ -297,27 +333,27 @@ export function buildAircraftMesh(spec) {
     quad(mid[i], mid[j], rear[j], rear[i], i === 0 ? 'accent' : 'body');
     tri(rear[i], rear[j], tailTop, 'body');
   }
-  // Canopy bubble.
-  const can = [[L * 0.3, 0.72, 0], [L * 0.05, 1.32, 0.42], [-L * 0.14, 0.95, 0], [L * 0.05, 1.32, -0.42]];
+  // Canopy bubble, tall enough to break the fuselage line.
+  const can = [[L * 0.34, 0.85, 0], [L * 0.08, 1.78, 0.55], [-L * 0.16, 1.15, 0], [L * 0.08, 1.78, -0.55]];
   tri(can[0], can[1], can[2], 'canopy'); tri(can[0], can[2], can[3], 'canopy');
-  // Wings with thickness: top face, bottom face, tip.
+  // Wings with real chord and thickness: top face, bottom face, tip.
   for (const side of [1, -1]) {
-    const rootF = [L * 0.1, -0.12, side * 0.7], rootB = [-L * 0.16, -0.12, side * 0.7];
-    const tipF = [L * 0.1 - sweep - 1.1, 0.34, side * S], tipB = [-L * 0.16 - sweep + 0.4, 0.34, side * S];
+    const rootF = [L * 0.17, -0.18, side * 0.85], rootB = [-L * 0.25, -0.18, side * 0.85];
+    const tipF = [L * 0.13 - sweep - 1.15, 0.42, side * S], tipB = [-L * 0.2 - sweep + 0.35, 0.42, side * S];
     const lift = (p, dy) => [p[0], p[1] + dy, p[2]];
-    quad(lift(rootF, 0.14), lift(tipF, 0.14), lift(tipB, 0.14), lift(rootB, 0.14), 'wing');
-    quad(lift(rootB, -0.14), lift(tipB, -0.14), lift(tipF, -0.14), lift(rootF, -0.14), 'wingDark');
-    quad(lift(tipF, 0.14), lift(tipF, -0.14), lift(tipB, -0.14), lift(tipB, 0.14), 'accent');
-    // Tailplanes + fins by variant.
-    const tRoot = [-L * 0.34, 0.42, side * 0.4], tTip = [-L * 0.46, 0.72, side * S * 0.42];
-    quad(tRoot, tTip, [tTip[0] - 1.3, tTip[1], tTip[2]], [-L * 0.46, 0.42, side * 0.4], 'wing');
+    quad(lift(rootF, 0.24), lift(tipF, 0.24), lift(tipB, 0.24), lift(rootB, 0.24), 'wing');
+    quad(lift(rootB, -0.24), lift(tipB, -0.24), lift(tipF, -0.24), lift(rootF, -0.24), 'wingDark');
+    quad(lift(tipF, 0.24), lift(tipF, -0.24), lift(tipB, -0.24), lift(tipB, 0.24), 'accent');
+    // Tailplanes + fins by variant, sized to read at thumbnail scale.
+    const tRoot = [-L * 0.33, 0.5, side * 0.5], tTip = [-L * 0.45, 0.85, side * S * 0.46];
+    quad(tRoot, tTip, [tTip[0] - 1.6, tTip[1], tTip[2]], [-L * 0.47, 0.5, side * 0.5], 'wing');
     if (m.tail === 'twin-fin' || m.tail === 'twin-boom') {
-      quad([-L * 0.3, 0.4, side * S * 0.4], [-L * 0.44, 2.1, side * S * 0.4],
-        [-L * 0.52, 2.1, side * S * 0.4], [-L * 0.48, 0.4, side * S * 0.4], 'accent');
+      quad([-L * 0.29, 0.45, side * S * 0.42], [-L * 0.43, 2.6, side * S * 0.42],
+        [-L * 0.54, 2.6, side * S * 0.42], [-L * 0.5, 0.45, side * S * 0.42], 'accent');
     }
   }
   if (m.tail !== 'twin-fin' && m.tail !== 'twin-boom') {
-    quad([-L * 0.26, 0.55, 0], [-L * 0.42, 2.5, 0], [-L * 0.54, 2.5, 0], [-L * 0.5, 0.55, 0], 'accent');
+    quad([-L * 0.24, 0.65, 0], [-L * 0.41, 3.0, 0], [-L * 0.55, 3.0, 0], [-L * 0.51, 0.65, 0], 'accent');
   }
   return faces;
 }
@@ -362,19 +398,22 @@ export function renderFacetedAircraft3D(ctx, cam, state, spec, liveryOverride, s
     drawn.push({ projected, depth, color: shade(base.startsWith('#') ? base : livery.body, lit) });
   }
   drawn.sort((a, b) => b.depth - a.depth);
-  for (const f of drawn) poly(ctx, f.projected, f.color);
-  // Engine glow at the tail.
+  for (const f of drawn) {
+    poly(ctx, f.projected, f.color, Math.max(0.7, Math.min(2.6, 110 / f.depth)));
+  }
+  // Engine glow at the tail: a tight exhaust flame, never a sun. The old
+  // uncapped radius reached ~150 px on the hero and erased the fuselage.
   const tail = rotatePoint([-spec.mesh.fuselage * 0.52 * scaleBoost, 0.3 * scaleBoost, 0],
     state.heading, state.pitch, state.roll);
   const tp = projectPoint(cam, { x: state.pos.x + tail.x, y: state.pos.y + tail.y, z: state.pos.z + tail.z });
   if (tp) {
-    const r = Math.max(2, 1.5 * tp.scale * scaleBoost) * (0.7 + state.throttle * 0.7);
-    const glow = ctx.createRadialGradient(tp.x, tp.y, 0, tp.x, tp.y, r * 2.6);
-    glow.addColorStop(0, 'rgba(255,214,140,0.95)');
-    glow.addColorStop(0.4, 'rgba(255,140,60,0.55)');
+    const r = Math.min(13, Math.max(2, 0.85 * tp.scale * scaleBoost) * (0.7 + state.throttle * 0.7));
+    const glow = ctx.createRadialGradient(tp.x, tp.y, 0, tp.x, tp.y, r * 1.9);
+    glow.addColorStop(0, 'rgba(255,220,150,0.9)');
+    glow.addColorStop(0.45, 'rgba(255,140,60,0.4)');
     glow.addColorStop(1, 'transparent');
     ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(tp.x, tp.y, r * 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(tp.x, tp.y, r * 1.9, 0, Math.PI * 2); ctx.fill();
   }
 }
 
@@ -487,10 +526,12 @@ export function renderDockyardStructures(ctx, cam, sky) {
     if (n < 0.38) continue;
     const x = gx * cell + n * 160, z = gz * cell + valueNoise2(gz, gx, 137) * 160;
     const depth = Math.hypot(x - cam.pos.x, z - cam.pos.z);
-    if (depth < 2600) items.push({ x, z, n, depth, crane: n > 0.78 });
+    // Nothing in the near foreground: stray container slabs under the
+    // aircraft read as random colour blocks, not as a working port.
+    if (depth > 720 && depth < 2600) items.push({ x, z, n, depth, crane: n > 0.78 });
   }
   items.sort((a, b) => b.depth - a.depth);
-  const containerColors = ['#b3402a', '#2e6f8e', '#c9862e', '#4a7d5c', '#6a5480'];
+  const containerColors = ['#7a4a3a', '#3d5a6b', '#8a6b3f', '#4d6353', '#5c5266'];
   for (const item of items) {
     const fogT = Math.min(0.75, Math.max(0, (item.depth - 700) / 2200));
     if (item.crane) {

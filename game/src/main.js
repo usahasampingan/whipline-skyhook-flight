@@ -43,8 +43,20 @@ function text(str, x, y, size, color, align = 'left', weight = 700) {
 }
 function panel(x, y, w, h, r = 14) {
   ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
-  ctx.fillStyle = 'rgba(10,16,28,0.66)'; ctx.fill();
+  ctx.fillStyle = 'rgba(10,16,28,0.82)'; ctx.fill();
   ctx.strokeStyle = 'rgba(140,220,255,0.35)'; ctx.lineWidth = 1.2; ctx.stroke();
+}
+// Diegetic world label with a dark halo so names survive bright sky,
+// rings and terrain behind them.
+function haloText(str, x, y, size, color) {
+  ctx.font = `900 ${size}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 4.5;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(10,14,24,0.85)';
+  ctx.strokeText(str, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
 }
 
 // ---------- selection state (hangar) ----------
@@ -290,7 +302,9 @@ function renderCarrierDeck(ctx2, cam, s) {
   if (centre) {
     ctx2.strokeStyle = '#3ddc84'; ctx2.lineWidth = 3;
     ctx2.beginPath(); ctx2.arc(centre.x, centre.y, Math.max(8, 62 * centre.scale), 0, Math.PI * 2); ctx2.stroke();
-    text('CARRIER DECK', centre.x, centre.y - Math.max(14, 74 * centre.scale), 17, '#3ddc84', 'center', 900);
+    if (!s.hideDeckLabel) {
+      haloText('CARRIER DECK', centre.x, centre.y - Math.max(14, 74 * centre.scale), 17, '#3ddc84');
+    }
   }
 }
 
@@ -316,7 +330,7 @@ function renderFlight(s) {
       ctx.fillStyle = '#e8762e';
       ctx.beginPath(); ctx.roundRect(pp.x - r, pp.y - r * 0.72, r * 2, r * 1.44, r * 0.3); ctx.fill();
       ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 2; ctx.stroke();
-      if (!s.pod.carried) text('CARGO POD', pp.x, pp.y - r - 8, 15, '#ffb37a', 'center', 900);
+      if (!s.pod.carried) haloText('CARGO POD', pp.x, pp.y - r - 8, 15, '#ffb37a');
     }
   }
   for (const rival of s.rivals) {
@@ -324,7 +338,7 @@ function renderFlight(s) {
     renderFacetedAircraft3D(ctx, cam, rival.state, rival.spec, rival.pilot.livery, 1.12);
     const rp = projectPoint(cam, rival.state.pos);
     if (rp && rp.depth < 900) {
-      text(rival.pilot.name, rp.x, rp.y - Math.max(16, 13 * rp.scale), 15, rival.pilot.livery.body, 'center', 900);
+      haloText(rival.pilot.name, rp.x, rp.y - Math.max(22, 16 * rp.scale), 16, rival.pilot.livery.body);
     }
   }
   renderContrail(ctx, cam, s.trail, 'rgba(190,240,255,A)');
@@ -352,6 +366,7 @@ function renderFlight(s) {
     spec: s.spec, modeName: s.mode.name, objective,
     timeSec: s.timeSec, parSeconds: s.route.parSeconds,
     position: s.stats.position, fieldSize: 7,
+    hideChargeLabel: !!s.hideChargeLabel,
     message: s.timeSec < s.messageUntil ? s.message : '',
   }, s.pylons, s.rivals, Math.min(s.targetIndex, s.pylons.length - 1));
   // Anchored callouts with leader lines.
@@ -386,18 +401,23 @@ function renderHangar(timeSec) {
   renderTitlePill(ctx, W, DEPTH_STRIP);
   clickZones = [];
 
-  // Hero aircraft, slowly turning on the apron.
+  // Hero aircraft, slowly turning on the apron. Sized and centred to sit
+  // wholly in the open bay between the left panels (end x=322) and the
+  // right panels (start x=700): no panel may cover wing, nose or tail.
   const spec = applyUpgrades(AIRCRAFT_FLEET_6[selection.aircraft], selection.tiers);
   const heroFwd = { x: Math.cos(0.4), z: Math.sin(0.4) };
   const heroState = {
-    pos: { x: heroFwd.x * 86 - heroFwd.z * -6, y: 652, z: heroFwd.z * 86 + heroFwd.x * -6 },
-    heading: 2.45 + Math.sin(timeSec * 0.24) * 0.34,
-    pitch: 0.03, roll: 0.16, throttle: 0.55,
+    pos: { x: heroFwd.x * 92 - heroFwd.z * -18, y: 642, z: heroFwd.z * 92 + heroFwd.x * -18 },
+    heading: 2.45 + Math.sin(timeSec * 0.24) * 0.3,
+    pitch: 0.03, roll: 0.14, throttle: 0.5,
   };
-  renderFacetedAircraft3D(ctx, cam, heroState, spec, null, 3.3);
-  text(spec.name, 512, 566, 40, '#ffffff', 'center', 900);
-  text(`${spec.role} · stall ${spec.stallKt} KT · max ${spec.maxG.toFixed(1)}G · cone ${spec.latchConeDeg}° · cable ${spec.cableMeters} m`,
-    512, 596, 16.5, '#d9f2ff', 'center', 600);
+  renderFacetedAircraft3D(ctx, cam, heroState, spec, null, 2.6);
+  // Name plate in the same open bay, subtitle split so it never slides
+  // under the UPGRADES or RIVAL panels.
+  text(spec.name, 508, 548, 38, '#ffffff', 'center', 900);
+  text(`${spec.role} · stall ${spec.stallKt} KT`, 508, 578, 16.5, '#d9f2ff', 'center', 600);
+  text(`max ${spec.maxG.toFixed(1)}G · cone ${spec.latchConeDeg}° · cable ${spec.cableMeters} m`,
+    508, 602, 16.5, '#d9f2ff', 'center', 600);
 
   // Left: 6 aircraft.
   panel(22, 84, 300, 330);
@@ -432,33 +452,40 @@ function renderHangar(timeSec) {
   });
 
   // Right: mode, route, weather selectors + route map + rivals.
-  panel(700, 84, 558, 252);
+  // Every line is sized to the panel: short mode blurbs written for the
+  // card width (never sliced mid-word), route and weather on their own
+  // full-width rows, all 18 route nodes in one row inside the panel.
+  panel(700, 84, 558, 272);
   text('MODE — 4 WAYS TO FLY', 722, 116, 16, '#ffd94d', 'left', 900);
+  const modeCardBlurbs = [
+    'Chain anchors, beat 6 rivals', 'Snatch the pod, whip to deck',
+    'Rebut apex, wake-stall rivals', 'Seeded course, same wind',
+  ];
   GAME_MODES_4.forEach((m, i) => {
     const x = 722 + (i % 2) * 272, y = 132 + Math.floor(i / 2) * 62;
     ctx.fillStyle = i === selection.mode ? 'rgba(255,217,77,0.26)' : 'rgba(255,255,255,0.08)';
     ctx.beginPath(); ctx.roundRect(x, y, 258, 52, 10); ctx.fill();
     text(m.name, x + 14, y + 23, 17, '#ffffff', 'left', 800);
-    text(m.blurb.slice(0, 33), x + 14, y + 43, 12.5, '#cfe8f8', 'left', 600);
+    text(modeCardBlurbs[i], x + 14, y + 43, 12.5, '#cfe8f8', 'left', 600);
     clickZones.push({ x, y, w: 258, h: 52, action: () => { selection.mode = i; } });
   });
   text(`ROUTE  ${route.name}  ·  par ${Math.floor(route.parSeconds / 60)}:${String(route.parSeconds % 60).padStart(2, '0')}`,
-    722, 290, 16.5, '#ffffff', 'left', 700);
-  clickZones.push({ x: 712, y: 268, w: 536, h: 34, action: () => { selection.route = (selection.route + 1) % 18; } });
-  // 18 route nodes.
+    722, 286, 16.5, '#ffffff', 'left', 700);
+  clickZones.push({ x: 712, y: 264, w: 536, h: 32, action: () => { selection.route = (selection.route + 1) % 18; } });
+  // 18 route nodes, one row, fully inside the panel.
   ROUTES_18.forEach((r, i) => {
-    const x = 736 + (i % 9) * 30, y = 316 + Math.floor(i / 9) * 0;
-    ctx.beginPath(); ctx.arc(x, y, i === selection.route ? 9 : 6, 0, Math.PI * 2);
+    const x = 734 + i * 28.6, y = 308;
+    ctx.beginPath(); ctx.arc(x, y, i === selection.route ? 8.5 : 5.5, 0, Math.PI * 2);
     ctx.fillStyle = i === selection.route ? '#ffd94d' : 'rgba(160,220,255,0.7)';
     ctx.fill();
   });
-  text(`WEATHER  ${weather.name} — ${weather.blurb}`, 1010, 318, 14.5, '#d9f2ff', 'left', 700);
-  clickZones.push({ x: 1000, y: 298, w: 248, h: 34, action: () => { selection.weather = (selection.weather + 1) % 6; } });
+  text(`WEATHER  ${weather.name} — ${weather.blurb}`, 722, 342, 15, '#d9f2ff', 'left', 700);
+  clickZones.push({ x: 712, y: 320, w: 536, h: 32, action: () => { selection.weather = (selection.weather + 1) % 6; } });
 
-  panel(700, 350, 558, 274);
-  text('RIVAL PILOTS — 6 POLICIES', 722, 382, 16, '#ffd94d', 'left', 900);
+  panel(700, 368, 558, 256);
+  text('RIVAL PILOTS — 6 POLICIES', 722, 400, 16, '#ffd94d', 'left', 900);
   RIVAL_PILOTS_6.forEach((pilot, i) => {
-    const x = 722 + (i % 3) * 182, y = 398 + Math.floor(i / 3) * 104;
+    const x = 722 + (i % 3) * 182, y = 414 + Math.floor(i / 3) * 100;
     ctx.fillStyle = 'rgba(255,255,255,0.07)';
     ctx.beginPath(); ctx.roundRect(x, y, 170, 94, 10); ctx.fill();
     ctx.fillStyle = pilot.livery.body;
@@ -552,8 +579,11 @@ function buildShotScene(name) {
     selection.mode = 0; selection.route = 2; selection.weather = 0; // mesa apex, tailwind
     const s = buildSortie();
     s.timeSec = 47.3; s.countdown = 0; s.frozen = true;
-    s.cameraSide = 8; s.cameraYaw = 0.22; s.cameraBack = 40; s.cameraUp = 7; s.cameraPitch = -0.16; s.playerScale = 1.58;
-    placeOnWhip(s, 3, 170, -0.42, 151, 0.78);
+    // Three-quarter chase from the left flank: fuselage, canopy and tail
+    // read in profile while the anchor stays up-right. Dead-astern framing
+    // collapsed the hero into an abstract X of wings.
+    s.cameraSide = -30; s.cameraYaw = 0.74; s.cameraBack = 50; s.cameraUp = 10; s.cameraPitch = -0.1; s.playerScale = 1.45;
+    placeOnWhip(s, 3, 170, -0.42, 151, 0.55);
     // Swing geometry: anchor up-right in frame, cable taut across the shot.
     {
       const anchor = pylonAnchorAt(s.pylons[3], s.timeSec, s.weather);
@@ -592,11 +622,11 @@ function buildShotScene(name) {
     s.stats.position = 2;
     s.callouts.push({
       text: `${s.player.gLoad.toFixed(1)}G WHIP • +${predictedSurgeKt(s)} KT`,
-      color: '#ffd94d', worldPos: { ...s.player.pos }, until: 1e9, dx: 120, dy: -205, size: 42,
+      color: '#ffd94d', worldPos: { ...s.player.pos }, until: 1e9, dx: 345, dy: -228, size: 38,
     });
     s.callouts.push({
       text: 'WAKE STALL', color: '#53e9ff', worldPos: { ...rival.state.pos },
-      until: 1e9, dx: 40, dy: -80, size: 30,
+      until: 1e9, dx: 118, dy: -132, size: 27,
     });
     return s;
   }
@@ -605,9 +635,12 @@ function buildShotScene(name) {
     selection.mode = 1; selection.route = 10; selection.weather = 3; // dockyard crossing, squall
     const s = buildSortie();
     s.timeSec = 7.45; s.countdown = 0; s.frozen = true; s.showDeck = true;
+    // The big callouts carry ARC-CHARGE and the deck target; suppress the
+    // small HUD/deck duplicates so each fact appears exactly once.
+    s.hideChargeLabel = true; s.hideDeckLabel = true;
     s.skyOverride = WEATHER_PROFILES_6[3].sky;
-    s.cameraSide = 8; s.cameraYaw = 0.2; s.cameraBack = 40; s.cameraUp = 7; s.cameraPitch = -0.15; s.playerScale = 1.58;
-    placeOnWhip(s, 2, 190, 0.35, 158, 0.78);
+    s.cameraSide = -30; s.cameraYaw = 0.74; s.cameraBack = 52; s.cameraUp = 10; s.cameraPitch = -0.1; s.playerScale = 1.38;
+    placeOnWhip(s, 2, 190, 0.35, 158, 0.55);
     {
       const anchor = pylonAnchorAt(s.pylons[2], s.timeSec, s.weather);
       const fx0 = Math.cos(s.player.heading), fz0 = Math.sin(s.player.heading);
@@ -631,12 +664,12 @@ function buildShotScene(name) {
     s.stats.position = 1;
     s.callouts.push({
       text: 'ARC-CHARGE +45%', color: '#d9b3ff', worldPos: { ...s.player.pos },
-      until: 1e9, dx: 200, dy: -160, size: 40,
+      until: 1e9, dx: 345, dy: -262, size: 37,
     });
     s.callouts.push({
       text: 'POD → CARRIER DECK', color: '#3ddc84',
       worldPos: { x: s.deck.x, y: s.deck.y + 30, z: s.deck.z },
-      until: 1e9, dx: 170, dy: -96, size: 30,
+      until: 1e9, dx: 230, dy: -95, size: 30,
     });
     return s;
   }
@@ -645,12 +678,12 @@ function buildShotScene(name) {
   selection.mode = 0; selection.route = 14; selection.weather = 2; // fjord apex, thermal
   const s = buildSortie();
   s.timeSec = 83.6; s.countdown = 0; s.frozen = true; s.machCone = true;
-  s.cameraSide = 8; s.cameraYaw = 0.16; s.cameraBack = 42; s.cameraUp = 8; s.cameraPitch = -0.14; s.playerScale = 1.42;
+  s.cameraSide = -20; s.cameraYaw = 0.36; s.cameraBack = 50; s.cameraUp = 9; s.cameraPitch = -0.12; s.playerScale = 1.4;
   const finish = s.pylons[s.pylons.length - 1];
   const anchor = pylonAnchorAt(finish, s.timeSec, s.weather);
   s.player.pos = { x: anchor.x - 560, y: anchor.y + 55, z: anchor.z - 300 };
   s.player.heading = Math.atan2(300, 560);
-  s.player.pitch = 0.06; s.player.roll = 0.34;
+  s.player.pitch = 0.06; s.player.roll = 0.3;
   s.player.speed = 296 * KT; s.player.throttle = 1; s.player.gLoad = 2.4;
   s.targetIndex = s.pylons.length - 1;
   s.rivals = [s.rivals[1], s.rivals[5]];
